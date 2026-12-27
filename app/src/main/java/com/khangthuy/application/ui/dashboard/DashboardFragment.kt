@@ -16,7 +16,10 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import com.khangthuy.application.MainActivity
 import com.khangthuy.application.R
+import com.khangthuy.application.data.model.AnimalType
+import com.khangthuy.application.data.model.DefaultCategories
 import com.khangthuy.application.data.model.Flock
+import com.khangthuy.application.data.model.TransactionType
 import com.khangthuy.application.databinding.FragmentDashboardBinding
 import com.khangthuy.application.domain.ChartBucket
 import com.khangthuy.application.domain.DashboardAggregator
@@ -116,6 +119,32 @@ class DashboardFragment : Fragment() {
                 .show(parentFragmentManager, "add_tx")
         }
 
+        // C2: 4 Quick Action Buttons on Dashboard
+        fun openQuickAction(type: TransactionType, chickenCatId: String, pigCatId: String) {
+            val activeFlock = selectedFlockId.value?.let { id ->
+                appViewModel.flocks.value.firstOrNull { it.id == id }
+            }
+            val catId = if (activeFlock?.animalType == AnimalType.PIG_MEAT) pigCatId else chickenCatId
+            AddEditTransactionBottomSheet.newInstance(
+                presetType = type,
+                presetFlockId = activeFlock?.id,
+                presetCategoryId = catId
+            ).show(parentFragmentManager, "dash_quick_action")
+        }
+
+        binding.btnDashQuickFeed.setOnClickListener {
+            openQuickAction(TransactionType.EXPENSE, DefaultCategories.ID_FEED_CHICKEN, DefaultCategories.ID_FEED_PIG)
+        }
+        binding.btnDashQuickMed.setOnClickListener {
+            openQuickAction(TransactionType.EXPENSE, DefaultCategories.ID_MED_CHICKEN, DefaultCategories.ID_MED_PIG)
+        }
+        binding.btnDashQuickSale.setOnClickListener {
+            openQuickAction(TransactionType.INCOME, DefaultCategories.ID_SELL_EGG, DefaultCategories.ID_SELL_PORK)
+        }
+        binding.btnDashQuickLoss.setOnClickListener {
+            openQuickAction(TransactionType.LOSS, DefaultCategories.ID_LOSS_CHICKEN, DefaultCategories.ID_LOSS_PIG)
+        }
+
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
@@ -136,6 +165,7 @@ class DashboardFragment : Fragment() {
                 launch {
                     appViewModel.flocks.collect { flocks ->
                         rebuildFlockScopeChips(flocks)
+                        recentAdapter.updateFlockNames(flocks.associate { it.id to it.name })
                     }
                 }
 
@@ -188,15 +218,29 @@ class DashboardFragment : Fragment() {
 
                         val bd = summary.costBreakdown
                         if (bd.total == 0L) {
-                            binding.tvCostBreakdown.text = "Chưa có khoản chi nào trong kỳ."
+                            binding.tvCostBreakdownEmpty.visibility = View.VISIBLE
+                            binding.layoutCostBars.visibility = View.GONE
                         } else {
-                            fun pct(part: Long): Int = ((part * 100.0) / bd.total).toInt()
-                            binding.tvCostBreakdown.text = buildString {
-                                appendLine("• Cám / Thức ăn: ${Formatters.formatVnd(bd.feedAmount)} · ${pct(bd.feedAmount)}%")
-                                appendLine("• Thuốc / Vắc-xin: ${Formatters.formatVnd(bd.medicineAmount)} · ${pct(bd.medicineAmount)}%")
-                                appendLine("• Nhập con giống: ${Formatters.formatVnd(bd.seedAmount)} · ${pct(bd.seedAmount)}%")
-                                append("• Chi phát sinh khác: ${Formatters.formatVnd(bd.otherAmount)} · ${pct(bd.otherAmount)}%")
-                            }
+                            binding.tvCostBreakdownEmpty.visibility = View.GONE
+                            binding.layoutCostBars.visibility = View.VISIBLE
+                            fun pct(part: Long): Int = ((part * 100.0) / bd.total).toInt().coerceIn(0, 100)
+
+                            val feedPct = pct(bd.feedAmount)
+                            val medPct = pct(bd.medicineAmount)
+                            val seedPct = pct(bd.seedAmount)
+                            val otherPct = pct(bd.otherAmount)
+
+                            binding.tvCostFeedVal.text = "${Formatters.formatVnd(bd.feedAmount)} · $feedPct%"
+                            binding.barCostFeed.progress = feedPct
+
+                            binding.tvCostMedVal.text = "${Formatters.formatVnd(bd.medicineAmount)} · $medPct%"
+                            binding.barCostMed.progress = medPct
+
+                            binding.tvCostSeedVal.text = "${Formatters.formatVnd(bd.seedAmount)} · $seedPct%"
+                            binding.barCostSeed.progress = seedPct
+
+                            binding.tvCostOtherVal.text = "${Formatters.formatVnd(bd.otherAmount)} · $otherPct%"
+                            binding.barCostOther.progress = otherPct
                         }
 
                         recentAdapter.submitList(summary.recentTransactions)

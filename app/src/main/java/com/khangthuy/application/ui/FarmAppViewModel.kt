@@ -133,10 +133,16 @@ class FarmAppViewModel(private val container: AppContainer) : ViewModel() {
         farmRepo.addFlock(uid, flock, autoCreateSeedExpense)
     }
 
-    fun updateFlock(flock: Flock) {
+    fun updateFlock(oldFlock: Flock, updatedFlock: Flock, syncSeedExpense: Boolean = false) {
         val uid = authState.value.uid
         if (uid.isBlank()) return
-        farmRepo.updateFlock(uid, flock)
+        farmRepo.updateFlock(
+            uid = uid,
+            oldFlock = oldFlock,
+            updatedFlock = updatedFlock,
+            linkedTransactions = transactions.value,
+            syncSeedExpense = syncSeedExpense
+        )
     }
 
     fun markFlockExported(flock: Flock) {
@@ -156,6 +162,25 @@ class FarmAppViewModel(private val container: AppContainer) : ViewModel() {
         if (uid.isBlank()) return
         val targetFlock = tx.flockId?.let { id -> flocks.value.firstOrNull { it.id == id } }
         farmRepo.addTransaction(uid, tx, targetFlock, markFlockCompleted)
+    }
+
+    fun addSplitTransactions(txs: List<FarmTransaction>) {
+        val uid = authState.value.uid
+        if (uid.isBlank() || txs.isEmpty()) return
+        farmRepo.addSplitTransactions(uid, txs)
+    }
+
+    fun restoreTransaction(tx: FarmTransaction) {
+        val uid = authState.value.uid
+        if (uid.isBlank()) return
+        val targetFlock = tx.flockId?.let { id -> flocks.value.firstOrNull { it.id == id } }
+        farmRepo.restoreTransaction(uid, tx, targetFlock)
+    }
+
+    fun getLastUnitPrice(categoryId: String): Long? {
+        return transactions.value
+            .firstOrNull { it.categoryId == categoryId && it.unitPrice > 0L }
+            ?.unitPrice
     }
 
     fun updateTransaction(

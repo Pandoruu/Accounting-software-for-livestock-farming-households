@@ -10,6 +10,7 @@ import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.khangthuy.application.data.local.CachedSession
+import com.khangthuy.application.data.local.NetworkMonitor
 import com.khangthuy.application.data.local.SessionPreferences
 import com.khangthuy.application.data.model.UserProfile
 import kotlinx.coroutines.channels.awaitClose
@@ -34,6 +35,7 @@ data class AuthState(
 
 class AuthRepository(
     private val sessionPreferences: SessionPreferences,
+    private val networkMonitor: NetworkMonitor,
     private val firestoreProvider: () -> FirebaseFirestore?
 ) {
 
@@ -57,10 +59,6 @@ class AuthRepository(
         awaitClose { firebaseAuth.removeAuthStateListener(listener) }
     }
 
-    /**
-     * Combines Firebase Auth persistent state + local DataStore cached session
-     * so offline cold-starts seamlessly auto-login without waiting for network.
-     */
     val authStateFlow: Flow<AuthState> = combine(
         firebaseUidFlow,
         sessionPreferences.sessionFlow
@@ -84,9 +82,10 @@ class AuthRepository(
     }
 
     suspend fun login(email: String, password: String): AuthResult {
-        val firebaseAuth = auth ?: return AuthResult.Error(
-            "Chưa cấu hình Firebase."
-        )
+        if (!networkMonitor.isCurrentlyOnline()) {
+            return AuthResult.Error("Không có kết nối mạng. Vui lòng bật Wi-Fi hoặc 4G để đăng nhập.")
+        }
+        val firebaseAuth = auth ?: return AuthResult.Error("Chưa cấu hình Firebase.")
         return try {
             val result = firebaseAuth.signInWithEmailAndPassword(email.trim(), password).await()
             val user = result.user ?: return AuthResult.Error("Không lấy được thông tin tài khoản.")
@@ -135,9 +134,10 @@ class AuthRepository(
         email: String,
         password: String
     ): AuthResult {
-        val firebaseAuth = auth ?: return AuthResult.Error(
-            "Chưa cấu hình Firebase."
-        )
+        if (!networkMonitor.isCurrentlyOnline()) {
+            return AuthResult.Error("Không có kết nối mạng. Vui lòng bật Wi-Fi hoặc 4G để đăng ký.")
+        }
+        val firebaseAuth = auth ?: return AuthResult.Error("Chưa cấu hình Firebase.")
         return try {
             val cleanEmail = email.trim()
             val cleanFarm = farmName.trim().ifBlank { CachedSession.DEFAULT_FARM_NAME }
@@ -174,6 +174,9 @@ class AuthRepository(
     }
 
     suspend fun sendPasswordReset(email: String): AuthResult {
+        if (!networkMonitor.isCurrentlyOnline()) {
+            return AuthResult.Error("Không có kết nối mạng. Không thể gửi email đặt lại mật khẩu.")
+        }
         val firebaseAuth = auth ?: return AuthResult.Error("Chưa cấu hình Firebase.")
         return try {
             firebaseAuth.sendPasswordResetEmail(email.trim()).await()

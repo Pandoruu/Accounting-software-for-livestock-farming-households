@@ -42,6 +42,7 @@ class AppContainer(context: Context) {
 
     val authRepository = AuthRepository(
         sessionPreferences = sessionPreferences,
+        networkMonitor = networkMonitor,
         firestoreProvider = ::getFirestore
     )
 

@@ -237,6 +237,26 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
+                        app:cardBackgroundColor="@color/surface_background"
+                        app:cardCornerRadius="12dp"
+                        app:cardElevation="0dp"
+                        app:strokeColor="@color/outline_subtle"
+                        app:strokeWidth="1dp">
+
+                        <TextView
+                            android:id="@+id/tvFlockKpiMetrics"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:lineSpacingExtra="4dp"
+                            android:padding="12dp"
+                            android:textColor="@color/text_primary"
+                            android:textSize="13sp" />
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
                         app:cardBackgroundColor="@color/loss_bg"
                         app:cardCornerRadius="12dp"
                         app:cardElevation="0dp"

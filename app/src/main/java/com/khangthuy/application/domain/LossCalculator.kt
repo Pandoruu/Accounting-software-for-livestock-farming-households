@@ -5,7 +5,9 @@ import com.khangthuy.application.data.model.FarmTransaction
 import com.khangthuy.application.data.model.Flock
 import com.khangthuy.application.data.model.LossSnapshot
 import com.khangthuy.application.data.model.TransactionType
+import java.util.TimeZone
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToLong
 
 data class LossCalculationResult(
@@ -15,13 +17,16 @@ data class LossCalculationResult(
     val headCountBefore: Int,
     val deadCount: Int,
     val unitLoss: Long,
-    val totalLoss: Long
+    val totalLoss: Long,
+    val priorSoldHeadCount: Int = 0,
+    val effectiveDenominator: Int = headCountBefore,
+    val adjustedForPartialSales: Boolean = false
 ) {
     fun toSnapshot(): LossSnapshot = LossSnapshot(
         seedPricePerHead = seedPricePerHead,
         totalFeedBefore = totalFeedBefore,
         totalMedicineBefore = totalMedicineBefore,
-        headCountBefore = headCountBefore,
+        headCountBefore = effectiveDenominator,
         unitLoss = unitLoss
     )
 }
@@ -37,28 +42,45 @@ data class FlockFinancialSummary(
     val netProfit: Long,
     val totalLossAmount: Long,
     val totalDeadCount: Int,
+    val totalSoldCount: Int,
     val currentUnitLoss: Long,
-    val ageDays: Long
+    val ageDays: Long,
+    val mortalityRatePercent: Double,
+    val avgDailyCareCostPerHead: Long,
+    val breakEvenRemaining: Long,
+    val breakEvenPerRemainingHead: Long
 )
 
 object LossCalculator {
 
     /**
      * Formula:
-     *   unitLoss = seedPricePerHead + (totalFeed + totalMedicine) / currentQuantity
+     *   unitLoss = seedPricePerHead + (totalFeed + totalMedicine) / denominator
      *   totalLoss = round(unitLoss * deadCount)
      *
-     * Uses headCount BEFORE subtracting deadCount so division by zero never happens
-     * when the remaining flock dies and reflects the true per-head cost at time of loss.
+     * Improvements (A2):
+     * - When `asOfDateMillis` is provided, only includes feed/medicine logged on or before that calendar day
+     *   so backdated mortality never pulls in future feed purchases.
+     * - Detects prior partial livestock sales (`priorSoldHeadCount > 0`) and supports an optional
+     *   `adjustForPartialSales` mode using `(headCount + priorSoldHeadCount)` as denominator so
+     *   remaining heads are not distorted after selling most of a batch.
      */
     fun calculate(
         flock: Flock,
         transactions: List<FarmTransaction>,
-        deadCount: Int
+        deadCount: Int,
+        asOfDateMillis: Long? = null,
+        adjustForPartialSales: Boolean = false,
+        timeZone: TimeZone = TimeZone.getDefault()
     ): LossCalculationResult {
-        val flockExpenses = transactions.filter {
-            it.flockId == flock.id && it.type == TransactionType.EXPENSE
+        val cutoffDayStart = asOfDateMillis?.let { ValidationLimits.startOfDayMillis(it, timeZone) }
+
+        val scopedFlockTxs = transactions.filter { tx ->
+            tx.flockId == flock.id &&
+                (cutoffDayStart == null || ValidationLimits.startOfDayMillis(tx.date, timeZone) <= cutoffDayStart)
         }
+
+        val flockExpenses = scopedFlockTxs.filter { it.type == TransactionType.EXPENSE }
         val totalFeed = flockExpenses
             .filter { it.costGroup == CostGroup.FEED }
             .sumOf { it.amount }
@@ -66,10 +88,20 @@ object LossCalculator {
             .filter { it.costGroup == CostGroup.MEDICINE }
             .sumOf { it.amount }
 
+        val priorSoldHeads = scopedFlockTxs
+            .filter { it.type == TransactionType.INCOME && it.headCountDelta < 0 }
+            .sumOf { abs(it.headCountDelta) }
+
         val headCount = flock.currentQuantity.coerceAtLeast(0)
-        val unitLossDouble = if (headCount > 0) {
+        val denominator = if (adjustForPartialSales && priorSoldHeads > 0) {
+            headCount + priorSoldHeads
+        } else {
+            headCount
+        }
+
+        val unitLossDouble = if (denominator > 0) {
             flock.seedPricePerHead.toDouble() +
-                (totalFeed + totalMedicine).toDouble() / headCount.toDouble()
+                (totalFeed + totalMedicine).toDouble() / denominator.toDouble()
         } else {
             flock.seedPricePerHead.toDouble()
         }
@@ -85,7 +117,10 @@ object LossCalculator {
             headCountBefore = headCount,
             deadCount = safeDeadCount,
             unitLoss = unitLoss,
-            totalLoss = totalLoss
+            totalLoss = totalLoss,
+            priorSoldHeadCount = priorSoldHeads,
+            effectiveDenominator = denominator,
+            adjustedForPartialSales = adjustForPartialSales && priorSoldHeads > 0
         )
     }
 
@@ -114,8 +149,33 @@ object LossCalculator {
         val totalDead = losses.sumOf { tx ->
             if (tx.headCountDelta < 0) abs(tx.headCountDelta) else tx.quantity.toInt().coerceAtLeast(0)
         }
+        val totalSold = incomes
+            .filter { it.headCountDelta < 0 }
+            .sumOf { abs(it.headCountDelta) }
+
         val currentUnitLoss = calculate(flock, flockTxs, deadCount = 1).unitLoss
         val ageDays = ((nowMillis - flock.startDate) / 86_400_000L).coerceAtLeast(0L)
+
+        val mortalityRate = if (flock.initialQuantity > 0) {
+            ((totalDead * 1000.0) / flock.initialQuantity).roundToLong() / 10.0
+        } else {
+            0.0
+        }
+
+        val avgHeadCount = max(1, (flock.initialQuantity + flock.currentQuantity) / 2)
+        val effectiveDays = max(1L, ageDays)
+        val avgDailyCareCostPerHead = if (feedCost + medCost > 0L) {
+            ((feedCost + medCost).toDouble() / (effectiveDays.toDouble() * avgHeadCount.toDouble())).roundToLong()
+        } else {
+            0L
+        }
+
+        val breakEvenRemaining = (totalExpense - totalIncome).coerceAtLeast(0L)
+        val breakEvenPerHead = if (breakEvenRemaining > 0L && flock.currentQuantity > 0) {
+            (breakEvenRemaining.toDouble() / flock.currentQuantity.toDouble()).roundToLong()
+        } else {
+            0L
+        }
 
         return FlockFinancialSummary(
             flock = flock,
@@ -128,8 +188,13 @@ object LossCalculator {
             netProfit = totalIncome - totalExpense,
             totalLossAmount = totalLoss,
             totalDeadCount = totalDead,
+            totalSoldCount = totalSold,
             currentUnitLoss = currentUnitLoss,
-            ageDays = ageDays
+            ageDays = ageDays,
+            mortalityRatePercent = mortalityRate,
+            avgDailyCareCostPerHead = avgDailyCareCostPerHead,
+            breakEvenRemaining = breakEvenRemaining,
+            breakEvenPerRemainingHead = breakEvenPerHead
         )
     }
 }

@@ -194,28 +194,79 @@ class FarmRepository(
         return flockRef.id
     }
 
-    fun updateFlock(uid: String, flock: Flock) {
+    /**
+     * Updates flock metadata, optionally cascades renamed `flockName` to linked transactions
+     * and optionally updates the linked auto-created SEED expense transaction (A3).
+     */
+    fun updateFlock(
+        uid: String,
+        oldFlock: Flock,
+        updatedFlock: Flock,
+        linkedTransactions: List<FarmTransaction> = emptyList(),
+        syncSeedExpense: Boolean = false
+    ) {
+        val db = firestoreProvider() ?: return
         val col = flocksCollection(uid) ?: return
-        if (flock.id.isBlank()) return
+        val txCol = transactionsCollection(uid) ?: return
+        if (updatedFlock.id.isBlank()) return
+
         val now = System.currentTimeMillis()
-        val effectiveQty = if (flock.status == FlockStatus.COMPLETED) {
+        val cleanName = updatedFlock.name.trim().take(100)
+        val effectiveQty = if (updatedFlock.status == FlockStatus.COMPLETED) {
             0
         } else {
-            flock.currentQuantity.coerceIn(0, 1_000_000)
+            updatedFlock.currentQuantity.coerceIn(0, updatedFlock.initialQuantity.coerceIn(1, 1_000_000))
         }
-        col.document(flock.id).update(
+        val finalStatus = if (effectiveQty == 0) FlockStatus.COMPLETED else updatedFlock.status
+
+        val batch = db.batch()
+        batch.update(
+            col.document(updatedFlock.id),
             mapOf(
-                "name" to flock.name.trim().take(100),
-                "animalType" to flock.animalType.firestoreValue,
-                "seedPricePerHead" to flock.seedPricePerHead.coerceIn(0L, 1_000_000_000L),
-                "initialQuantity" to flock.initialQuantity.coerceIn(1, 1_000_000),
+                "name" to cleanName,
+                "animalType" to updatedFlock.animalType.firestoreValue,
+                "seedPricePerHead" to updatedFlock.seedPricePerHead.coerceIn(0L, 1_000_000_000L),
+                "initialQuantity" to updatedFlock.initialQuantity.coerceIn(1, 1_000_000),
                 "currentQuantity" to effectiveQty,
-                "startDate" to flock.startDate.coerceAtLeast(1L),
-                "status" to flock.status.firestoreValue,
-                "note" to flock.note.trim().take(500),
+                "startDate" to updatedFlock.startDate.coerceAtLeast(1L),
+                "status" to finalStatus.firestoreValue,
+                "note" to updatedFlock.note.trim().take(500),
                 "updatedAt" to now
             )
         )
+
+        val seedTxToSync = if (syncSeedExpense) {
+            linkedTransactions.firstOrNull {
+                it.flockId == updatedFlock.id &&
+                    it.type == TransactionType.EXPENSE &&
+                    it.costGroup == CostGroup.SEED
+            }
+        } else {
+            null
+        }
+
+        val nameChanged = oldFlock.name.trim() != cleanName
+        // Firestore batch supports up to 500 ops; cap cascade safely to 450
+        val txsForFlock = linkedTransactions.filter { it.flockId == updatedFlock.id }.take(450)
+        txsForFlock.forEach { tx ->
+            val txUpdates = mutableMapOf<String, Any>()
+            if (nameChanged) {
+                txUpdates["flockName"] = cleanName
+            }
+            if (seedTxToSync != null && tx.id == seedTxToSync.id) {
+                txUpdates["quantity"] = updatedFlock.initialQuantity.toDouble()
+                txUpdates["unitPrice"] = updatedFlock.seedPricePerHead
+                txUpdates["amount"] = updatedFlock.totalSeedCost.coerceIn(0L, 100_000_000_000L)
+                txUpdates["date"] = updatedFlock.startDate.coerceAtLeast(1L)
+                txUpdates["note"] = "Nhập đàn $cleanName"
+            }
+            if (txUpdates.isNotEmpty()) {
+                txUpdates["updatedAt"] = now
+                batch.update(txCol.document(tx.id), txUpdates)
+            }
+        }
+
+        batch.commit()
     }
 
     fun markFlockExported(uid: String, flock: Flock) {
@@ -287,11 +338,6 @@ class FarmRepository(
         categoriesCollection(uid)?.document(category.id)?.delete()
     }
 
-    /**
-     * Atomically writes a transaction, updates linked flock headcount, and automatically
-     * transitions the flock to COMPLETED ("Đã xuất chuồng") when headcount reaches 0
-     * or when `markFlockCompleted` is explicitly selected.
-     */
     fun addTransaction(
         uid: String,
         transaction: FarmTransaction,
@@ -327,9 +373,7 @@ class FarmRepository(
 
         if (targetFlock != null && (clampedDelta != 0 || markFlockCompleted)) {
             val newQty = (targetFlock.currentQuantity + clampedDelta).coerceIn(0, 1_000_000)
-            val flockUpdates = mutableMapOf<String, Any>(
-                "updatedAt" to now
-            )
+            val flockUpdates = mutableMapOf<String, Any>("updatedAt" to now)
             if (clampedDelta != 0) {
                 flockUpdates["currentQuantity"] = FieldValue.increment(clampedDelta.toLong())
             }
@@ -344,8 +388,61 @@ class FarmRepository(
     }
 
     /**
-     * Atomically updates a transaction and reconciles headcount & status across old/new flocks.
+     * Atomically writes multiple allocated expense transactions across flocks in one WriteBatch (A5).
      */
+    fun addSplitTransactions(uid: String, transactions: List<FarmTransaction>) {
+        val db = firestoreProvider() ?: return
+        val txCol = transactionsCollection(uid) ?: return
+        if (transactions.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        val batch = db.batch()
+        transactions.forEach { tx ->
+            val ref = txCol.document()
+            val finalTx = tx.copy(id = ref.id, createdAt = now, updatedAt = now)
+            batch.set(ref, finalTx.toFirestoreMap())
+        }
+        batch.commit()
+    }
+
+    /**
+     * Restores a previously deleted transaction (for Swipe-to-Delete Undo in C1).
+     */
+    fun restoreTransaction(
+        uid: String,
+        transaction: FarmTransaction,
+        targetFlock: Flock?
+    ) {
+        val db = firestoreProvider() ?: return
+        val txCol = transactionsCollection(uid) ?: return
+        val flocksCol = flocksCollection(uid) ?: return
+        if (transaction.id.isBlank()) return
+
+        val now = System.currentTimeMillis()
+        val batch = db.batch()
+        batch.set(txCol.document(transaction.id), transaction.copy(updatedAt = now).toFirestoreMap())
+
+        if (targetFlock != null && transaction.headCountDelta != 0) {
+            val safeDelta = if (transaction.headCountDelta < 0) {
+                -minOf(-transaction.headCountDelta, targetFlock.currentQuantity.coerceAtLeast(0))
+            } else {
+                transaction.headCountDelta
+            }
+            if (safeDelta != 0) {
+                val newQty = (targetFlock.currentQuantity + safeDelta).coerceIn(0, 1_000_000)
+                val flockUpdates = mutableMapOf<String, Any>(
+                    "currentQuantity" to FieldValue.increment(safeDelta.toLong()),
+                    "updatedAt" to now
+                )
+                if (newQty == 0) {
+                    flockUpdates["status"] = FlockStatus.COMPLETED.firestoreValue
+                }
+                batch.update(flocksCol.document(targetFlock.id), flockUpdates)
+            }
+        }
+        batch.commit()
+    }
+
     fun updateTransaction(
         uid: String,
         oldTx: FarmTransaction,
@@ -419,10 +516,6 @@ class FarmRepository(
         batch.commit()
     }
 
-    /**
-     * Atomically deletes a transaction, restores flock headcount, and re-opens the flock
-     * to ACTIVE if deleting a sale/mortality restores live animals to a completed pen.
-     */
     fun deleteTransaction(
         uid: String,
         transaction: FarmTransaction,

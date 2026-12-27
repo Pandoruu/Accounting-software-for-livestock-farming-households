@@ -37,6 +37,7 @@ class FlockDetailFragment : Fragment() {
     private val appViewModel get() = (requireActivity() as MainActivity).appViewModel
     private lateinit var txAdapter: TransactionRowAdapter
     private var currentFlock: Flock? = null
+    private var currentFlockTxCount: Int = 0
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -139,10 +140,12 @@ class FlockDetailFragment : Fragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(appViewModel.flocks, appViewModel.transactions) { flocks, txs ->
                     val flock = flocks.firstOrNull { it.id == flockId }
-                    flock to txs.filter { it.flockId == flockId }
-                }.collect { (flock, flockTxs) ->
+                    Triple(flocks.associate { it.id to it.name }, flock, txs.filter { it.flockId == flockId })
+                }.collect { (flockNames, flock, flockTxs) ->
                     if (flock == null) return@collect
+                    txAdapter.updateFlockNames(flockNames)
                     currentFlock = flock
+                    currentFlockTxCount = flockTxs.size
                     bindFlock(flock, flockTxs)
                 }
             }
@@ -201,6 +204,20 @@ class FlockDetailFragment : Fragment() {
             append("• Tổng thiệt hại: ${Formatters.formatVnd(summary.totalLossAmount)} · ${Formatters.formatInt(summary.totalDeadCount)} con chết")
         }
 
+        binding.tvFlockKpiMetrics.text = buildString {
+            appendLine("Chỉ số hiệu quả chăn nuôi:")
+            appendLine("• Tỷ lệ hao hụt: ${summary.mortalityRatePercent}% · Đã xuất bán: ${Formatters.formatInt(summary.totalSoldCount)} con")
+            appendLine("• Chi cám & thuốc TB: ${Formatters.formatVnd(summary.avgDailyCareCostPerHead)} / con / ngày")
+            if (summary.breakEvenRemaining <= 0L) {
+                append("• Hòa vốn: Đã hoàn vốn · Lãi ròng ${Formatters.formatVnd(summary.netProfit)}")
+            } else {
+                append("• Cần thu thêm để hòa vốn: ${Formatters.formatVnd(summary.breakEvenRemaining)}")
+                if (summary.breakEvenPerRemainingHead > 0L) {
+                    append(" · TB ${Formatters.formatVnd(summary.breakEvenPerRemainingHead)}/con")
+                }
+            }
+        }
+
         binding.tvUnitLossFormula.text = buildString {
             appendLine("Định mức thiệt hại / 1 con: ${Formatters.formatVnd(summary.currentUnitLoss)}")
             append(
@@ -251,15 +268,37 @@ class FlockDetailFragment : Fragment() {
     }
 
     private fun confirmDeleteFlock(flock: Flock) {
-        MaterialAlertDialogBuilder(requireContext())
+        val builder = MaterialAlertDialogBuilder(requireContext())
             .setTitle("Xóa đàn \"${flock.name}\"?")
-            .setMessage("Thao tác này sẽ xóa đàn khỏi danh sách trang trại. Các giao dịch lịch sử trong sổ thu chi vẫn được giữ lại.")
-            .setPositiveButton(R.string.delete) { _, _ ->
+            .setNegativeButton(R.string.cancel, null)
+
+        if (currentFlockTxCount > 0) {
+            builder.setMessage(
+                "Đàn này đang có ${Formatters.formatInt(currentFlockTxCount)} giao dịch trong sổ thu chi. " +
+                    "Bạn nên chuyển sang Đã xuất chuồng để giữ đủ báo cáo đối chiếu."
+            )
+            if (flock.status == FlockStatus.ACTIVE) {
+                builder.setPositiveButton("Đánh dấu xuất chuồng") { _, _ ->
+                    appViewModel.markFlockExported(flock)
+                }
+                builder.setNeutralButton("Vẫn xóa đàn") { _, _ ->
+                    appViewModel.deleteFlock(flock.id)
+                    findNavController().popBackStack()
+                }
+            } else {
+                builder.setPositiveButton("Vẫn xóa đàn") { _, _ ->
+                    appViewModel.deleteFlock(flock.id)
+                    findNavController().popBackStack()
+                }
+            }
+        } else {
+            builder.setMessage("Thao tác này sẽ xóa đàn khỏi danh sách trang trại.")
+            builder.setPositiveButton(R.string.delete) { _, _ ->
                 appViewModel.deleteFlock(flock.id)
                 findNavController().popBackStack()
             }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        }
+        builder.show()
     }
 
     override fun onDestroyView() {

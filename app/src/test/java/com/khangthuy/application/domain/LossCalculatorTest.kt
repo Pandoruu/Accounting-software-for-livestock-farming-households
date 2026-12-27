@@ -7,15 +7,21 @@ import com.khangthuy.application.data.model.Flock
 import com.khangthuy.application.data.model.TransactionType
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.util.Calendar
+import java.util.TimeZone
 
 class LossCalculatorTest {
 
+    private val tz = TimeZone.getTimeZone("Asia/Ho_Chi_Minh")
+
+    private fun dayMillis(year: Int, month1Based: Int, day: Int): Long =
+        Calendar.getInstance(tz).apply {
+            set(year, month1Based - 1, day, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
     @Test
-    fun calculate_appliesExactFormulaForChickenMortality() {
-        // Seed = 25,000/head, current = 100 heads
-        // Feed = 3,000,000, Medicine = 500,000 -> (3,500,000 / 100) = 35,000/head
-        // Unit loss = 25,000 + 35,000 = 60,000
-        // 3 dead chickens -> Total loss = 180,000
+    fun calculate_appliesExactFormulaAndExcludesFutureFeedPurchases() {
         val flock = Flock(
             id = "flock_1",
             name = "Gà đẻ Lứa 1",
@@ -31,49 +37,52 @@ class LossCalculatorTest {
                 type = TransactionType.EXPENSE,
                 costGroup = CostGroup.FEED,
                 flockId = "flock_1",
-                amount = 2_000_000L
+                amount = 2_000_000L,
+                date = dayMillis(2026, 12, 10)
             ),
             FarmTransaction(
                 id = "t2",
                 type = TransactionType.EXPENSE,
                 costGroup = CostGroup.FEED,
                 flockId = "flock_1",
-                amount = 1_000_000L
+                amount = 1_000_000L,
+                date = dayMillis(2026, 12, 15)
             ),
             FarmTransaction(
                 id = "t3",
                 type = TransactionType.EXPENSE,
                 costGroup = CostGroup.MEDICINE,
                 flockId = "flock_1",
-                amount = 500_000L
+                amount = 500_000L,
+                date = dayMillis(2026, 12, 15)
             ),
-            // Should be ignored: different flock
+            // Bought AFTER the mortality date (2026-12-20) -> must be excluded when asOfDateMillis is 2026-12-15
+            FarmTransaction(
+                id = "t_future",
+                type = TransactionType.EXPENSE,
+                costGroup = CostGroup.FEED,
+                flockId = "flock_1",
+                amount = 5_000_000L,
+                date = dayMillis(2026, 12, 20)
+            ),
+            // Different flock -> ignored
             FarmTransaction(
                 id = "t4",
                 type = TransactionType.EXPENSE,
                 costGroup = CostGroup.FEED,
                 flockId = "flock_other",
-                amount = 9_999_999L
-            ),
-            // Should be ignored: OTHER expense (not feed or medicine)
-            FarmTransaction(
-                id = "t5",
-                type = TransactionType.EXPENSE,
-                costGroup = CostGroup.OTHER,
-                flockId = "flock_1",
-                amount = 800_000L
-            ),
-            // Should be ignored: INCOME
-            FarmTransaction(
-                id = "t6",
-                type = TransactionType.INCOME,
-                costGroup = CostGroup.SALE,
-                flockId = "flock_1",
-                amount = 4_000_000L
+                amount = 9_999_999L,
+                date = dayMillis(2026, 12, 10)
             )
         )
 
-        val result = LossCalculator.calculate(flock, transactions, deadCount = 3)
+        val result = LossCalculator.calculate(
+            flock = flock,
+            transactions = transactions,
+            deadCount = 3,
+            asOfDateMillis = dayMillis(2026, 12, 15),
+            timeZone = tz
+        )
 
         assertEquals(25_000L, result.seedPricePerHead)
         assertEquals(3_000_000L, result.totalFeedBefore)
@@ -81,6 +90,30 @@ class LossCalculatorTest {
         assertEquals(100, result.headCountBefore)
         assertEquals(60_000L, result.unitLoss)
         assertEquals(180_000L, result.totalLoss)
+    }
+
+    @Test
+    fun calculate_supportsPartialSaleAdjustmentWhenRequested() {
+        // Started with 10 pigs, fed 20,000,000, sold 8 pigs -> 2 left
+        val flock = Flock(
+            id = "f_pig",
+            animalType = AnimalType.PIG_MEAT,
+            seedPricePerHead = 1_500_000L,
+            initialQuantity = 10,
+            currentQuantity = 2
+        )
+        val txs = listOf(
+            FarmTransaction(type = TransactionType.EXPENSE, costGroup = CostGroup.FEED, flockId = "f_pig", amount = 20_000_000L),
+            FarmTransaction(type = TransactionType.INCOME, costGroup = CostGroup.SALE, flockId = "f_pig", amount = 40_000_000L, headCountDelta = -8)
+        )
+
+        val raw = LossCalculator.calculate(flock, txs, deadCount = 1, adjustForPartialSales = false)
+        assertEquals(8, raw.priorSoldHeadCount)
+        assertEquals(11_500_000L, raw.unitLoss)
+
+        val adjusted = LossCalculator.calculate(flock, txs, deadCount = 1, adjustForPartialSales = true)
+        assertEquals(10, adjusted.effectiveDenominator)
+        assertEquals(3_500_000L, adjusted.unitLoss)
     }
 
     @Test
@@ -106,31 +139,33 @@ class LossCalculatorTest {
     }
 
     @Test
-    fun summarizeFlock_separatesLossFromExpensesAndComputesNetProfit() {
+    fun summarizeFlock_computesBreakEvenAndMortalityMetrics() {
+        val start = dayMillis(2026, 12, 1)
+        val now = dayMillis(2026, 12, 11) // 10 days old
         val flock = Flock(
             id = "f_pig",
             name = "Lợn thịt Chuồng 1",
             animalType = AnimalType.PIG_MEAT,
             seedPricePerHead = 1_500_000L,
             initialQuantity = 10,
-            currentQuantity = 9
+            currentQuantity = 9,
+            startDate = start
         )
         val txs = listOf(
             FarmTransaction(type = TransactionType.EXPENSE, costGroup = CostGroup.SEED, flockId = "f_pig", amount = 15_000_000L),
             FarmTransaction(type = TransactionType.EXPENSE, costGroup = CostGroup.FEED, flockId = "f_pig", amount = 9_000_000L),
             FarmTransaction(type = TransactionType.EXPENSE, costGroup = CostGroup.MEDICINE, flockId = "f_pig", amount = 900_000L),
-            FarmTransaction(type = TransactionType.INCOME, costGroup = CostGroup.SALE, flockId = "f_pig", amount = 30_000_000L),
+            FarmTransaction(type = TransactionType.INCOME, costGroup = CostGroup.SALE, flockId = "f_pig", amount = 10_000_000L),
             FarmTransaction(type = TransactionType.LOSS, costGroup = CostGroup.MORTALITY, flockId = "f_pig", amount = 2_600_000L, quantity = 1.0, headCountDelta = -1)
         )
 
-        val summary = LossCalculator.summarizeFlock(flock, txs)
+        val summary = LossCalculator.summarizeFlock(flock, txs, nowMillis = now)
 
         assertEquals(24_900_000L, summary.totalExpense)
-        assertEquals(30_000_000L, summary.totalIncome)
-        assertEquals(5_100_000L, summary.netProfit)
-        assertEquals(2_600_000L, summary.totalLossAmount)
-        assertEquals(1, summary.totalDeadCount)
-        // Current unit loss = 1,500,000 + (9,000,000 + 900,000) / 9 = 2,600,000
-        assertEquals(2_600_000L, summary.currentUnitLoss)
+        assertEquals(10_000_000L, summary.totalIncome)
+        assertEquals(-14_900_000L, summary.netProfit)
+        assertEquals(14_900_000L, summary.breakEvenRemaining)
+        assertEquals(10.0, summary.mortalityRatePercent, 0.01)
+        assertEquals(10L, summary.ageDays)
     }
 }

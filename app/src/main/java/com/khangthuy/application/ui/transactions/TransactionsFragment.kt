@@ -1,5 +1,8 @@
 package com.khangthuy.application.ui.transactions
 
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -12,10 +15,13 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.datepicker.MaterialDatePicker
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import com.khangthuy.application.MainActivity
 import com.khangthuy.application.R
 import com.khangthuy.application.data.model.TransactionType
@@ -37,7 +43,7 @@ class TransactionsFragment : Fragment() {
     private val appViewModel get() = (requireActivity() as MainActivity).appViewModel
     private val filterState = MutableStateFlow(TransactionFilter())
 
-    private lateinit var adapter: TransactionRowAdapter
+    private lateinit var adapter: GroupedTransactionAdapter
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -51,12 +57,14 @@ class TransactionsFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
-        adapter = TransactionRowAdapter { tx ->
+        adapter = GroupedTransactionAdapter { tx ->
             AddEditTransactionBottomSheet.newInstance(transactionId = tx.id)
                 .show(parentFragmentManager, "edit_tx")
         }
         binding.rvTransactions.layoutManager = LinearLayoutManager(requireContext())
         binding.rvTransactions.adapter = adapter
+
+        attachSwipeToDelete(view)
 
         binding.etSearch.doAfterTextChanged { text ->
             filterState.value = filterState.value.copy(query = text?.toString().orEmpty())
@@ -86,10 +94,22 @@ class TransactionsFragment : Fragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(appViewModel.transactions, filterState) { txs, filter ->
-                    filter to TransactionFilterEngine.apply(txs, filter)
-                }.collect { (filter, result) ->
-                    adapter.submitList(result.items)
+                combine(
+                    appViewModel.transactions,
+                    appViewModel.flocks,
+                    filterState
+                ) { txs, flocks, filter ->
+                    val flockNames = flocks.associate { it.id to it.name }
+                    val result = TransactionFilterEngine.apply(txs, filter)
+                    val groupByDay = filter.sort == TransactionSort.DATE_DESC || filter.sort == TransactionSort.DATE_ASC
+                    val listItems = GroupedTransactionAdapter.buildListItems(
+                        transactions = result.items,
+                        flockNamesById = flockNames,
+                        groupByDay = groupByDay
+                    )
+                    Triple(filter, result, listItems)
+                }.collect { (filter, result, listItems) ->
+                    adapter.submitList(listItems)
                     binding.tvEmpty.visibility = if (result.items.isEmpty()) View.VISIBLE else View.GONE
 
                     binding.tvFilteredIncome.text = Formatters.formatVnd(result.totalIncome)
@@ -111,6 +131,84 @@ class TransactionsFragment : Fragment() {
                 }
             }
         }
+    }
+
+    private fun attachSwipeToDelete(rootView: View) {
+        val ctx = requireContext()
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ContextCompat.getColor(ctx, R.color.loss_main)
+        }
+        val deleteIcon = ContextCompat.getDrawable(ctx, R.drawable.ic_delete)?.mutate()?.apply {
+            setTint(ContextCompat.getColor(ctx, R.color.white))
+        }
+        val radius = 16f * resources.displayMetrics.density
+        val iconMargin = (20f * resources.displayMetrics.density).toInt()
+        val rect = RectF()
+
+        val callback = object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT) {
+            override fun getSwipeDirs(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder
+            ): Int {
+                return if (viewHolder is GroupedTransactionAdapter.HeaderViewHolder) 0 else super.getSwipeDirs(recyclerView, viewHolder)
+            }
+
+            override fun onMove(
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean = false
+
+            override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) {
+                val pos = viewHolder.bindingAdapterPosition
+                val deletedTx = adapter.getEntryAt(pos) ?: return
+                appViewModel.deleteTransaction(deletedTx)
+                Snackbar.make(
+                    rootView,
+                    "Đã xóa \"${deletedTx.categoryName}\" · ${Formatters.formatVnd(deletedTx.amount)}",
+                    Snackbar.LENGTH_LONG
+                )
+                    .setAnchorView(binding.fabAddTransaction)
+                    .setAction("Hoàn tác") {
+                        appViewModel.restoreTransaction(deletedTx)
+                    }
+                    .show()
+            }
+
+            override fun onChildDraw(
+                c: Canvas,
+                recyclerView: RecyclerView,
+                viewHolder: RecyclerView.ViewHolder,
+                dX: Float,
+                dY: Float,
+                actionState: Int,
+                isCurrentlyActive: Boolean
+            ) {
+                if (actionState == ItemTouchHelper.ACTION_STATE_SWIPE && dX < 0f) {
+                    val itemView = viewHolder.itemView
+                    rect.set(
+                        itemView.right + dX,
+                        itemView.top.toFloat(),
+                        itemView.right.toFloat(),
+                        itemView.bottom.toFloat() - 8f * resources.displayMetrics.density
+                    )
+                    c.drawRoundRect(rect, radius, radius, bgPaint)
+
+                    deleteIcon?.let { icon ->
+                        val iconSize = icon.intrinsicHeight
+                        val top = (rect.top + (rect.height() - iconSize) / 2f).toInt()
+                        val right = itemView.right - iconMargin
+                        val left = right - iconSize
+                        if (left > itemView.right + dX + 8f) {
+                            icon.setBounds(left, top, right, top + iconSize)
+                            icon.draw(c)
+                        }
+                    }
+                }
+                super.onChildDraw(c, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive)
+            }
+        }
+        ItemTouchHelper(callback).attachToRecyclerView(binding.rvTransactions)
     }
 
     private fun showFilterBottomSheet() {

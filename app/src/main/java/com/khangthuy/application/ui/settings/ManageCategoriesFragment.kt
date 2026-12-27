@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import com.khangthuy.application.MainActivity
 import com.khangthuy.application.R
 import com.khangthuy.application.data.model.AnimalScope
@@ -52,6 +53,20 @@ class ManageCategoriesFragment : Fragment() {
 
         adapter = CategoryAdapter(
             onToggleActive = { cat, active ->
+                if (!active) {
+                    val activeSameType = appViewModel.categories.value.count {
+                        it.type == cat.type && it.isActive
+                    }
+                    if (activeSameType <= 1) {
+                        Snackbar.make(
+                            view,
+                            "Cần giữ ít nhất 1 danh mục ${cat.type.displayName} đang hoạt động.",
+                            Snackbar.LENGTH_SHORT
+                        ).show()
+                        adapter.notifyDataSetChanged()
+                        return@CategoryAdapter
+                    }
+                }
                 appViewModel.updateCategory(cat.copy(isActive = active))
             },
             onDelete = { cat ->
@@ -78,7 +93,7 @@ class ManageCategoriesFragment : Fragment() {
             }
         }
 
-        binding.fabAddCategory.setOnClickListener { showAddCategoryDialog() }
+        binding.fabAddCategory.setOnClickListener { showAddCategoryDialog(view) }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -91,7 +106,7 @@ class ManageCategoriesFragment : Fragment() {
         }
     }
 
-    private fun showAddCategoryDialog() {
+    private fun showAddCategoryDialog(rootView: View) {
         val dialogBinding = DialogAddEditCategoryBinding.inflate(layoutInflater)
 
         dialogBinding.chipGroupType.setOnCheckedStateChangeListener { _, checkedIds ->
@@ -104,11 +119,21 @@ class ManageCategoriesFragment : Fragment() {
             .setView(dialogBinding.root)
             .setPositiveButton(R.string.save) { _, _ ->
                 val name = dialogBinding.etCategoryName.text?.toString().orEmpty().trim()
-                if (name.isBlank()) return@setPositiveButton
+                if (name.isBlank()) {
+                    Snackbar.make(rootView, "Vui lòng nhập tên danh mục.", Snackbar.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
                 val type = if (dialogBinding.chipIncome.isChecked) {
                     TransactionType.INCOME
                 } else {
                     TransactionType.EXPENSE
+                }
+                val duplicate = appViewModel.categories.value.any {
+                    it.type == type && it.name.trim().equals(name, ignoreCase = true)
+                }
+                if (duplicate) {
+                    Snackbar.make(rootView, "Danh mục \"$name\" đã tồn tại.", Snackbar.LENGTH_SHORT).show()
+                    return@setPositiveButton
                 }
                 val costGroup = if (type == TransactionType.INCOME) {
                     CostGroup.OTHER

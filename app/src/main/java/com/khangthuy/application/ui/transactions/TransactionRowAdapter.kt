@@ -19,6 +19,15 @@ class TransactionRowAdapter(
     private val onClick: (FarmTransaction) -> Unit
 ) : ListAdapter<FarmTransaction, TransactionRowAdapter.TxViewHolder>(DiffCallback) {
 
+    private var flockNamesById: Map<String, String> = emptyMap()
+
+    fun updateFlockNames(map: Map<String, String>) {
+        if (flockNamesById != map) {
+            flockNamesById = map
+            notifyDataSetChanged()
+        }
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): TxViewHolder {
         val binding = ItemTransactionBinding.inflate(LayoutInflater.from(parent.context), parent, false)
         return TxViewHolder(binding)
@@ -53,8 +62,9 @@ class TransactionRowAdapter(
             binding.tvDate.text = Formatters.formatDate(tx.date)
 
             val subtitleParts = mutableListOf<String>()
-            if (!tx.flockName.isNullOrBlank()) {
-                subtitleParts.add(tx.flockName)
+            val displayFlock = tx.flockId?.let { flockNamesById[it] } ?: tx.flockName
+            if (!displayFlock.isNullOrBlank()) {
+                subtitleParts.add(displayFlock)
             } else {
                 subtitleParts.add("Chung toàn trại")
             }
