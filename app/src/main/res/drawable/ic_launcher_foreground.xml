@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Warm golden sun accent behind barn -->
+    <path
+        android:fillColor="#FFFBBF24"
+        android:pathData="M71,36m-7,0a7,7 0,1 1,14 0a7,7 0,1 1,-14 0" />
+
+    <!-- Barn roof (crisp gambrel silhouette) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,27L32,40L26,53L32,55L32,75C32,77.2 33.8,79 36,79L72,79C74.2,79 76,77.2 76,75L76,55L82,53L76,40L54,27Z" />
+
+    <!-- Inner barn door recess -->
+    <path
+        android:fillColor="#FF1B6B3A"
+        android:pathData="M42,57C42,54.8 43.8,53 46,53L62,53C64.2,53 66,54.8 66,57L66,79L42,79Z" />
+
+    <!-- Rising profit chart bars inside barn door -->
+    <path
+        android:fillColor="#FF86EFAC"
+        android:pathData="M45.5,69h4v8h-4z" />
+    <path
+        android:fillColor="#FFFDE047"
+        android:pathData="M52,63h4v14h-4z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M58.5,58h4v19h-4z" />
+
+    <!-- Loft window -->
+    <path
+        android:fillColor="#FFF59E0B"
+        android:pathData="M54,41m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>

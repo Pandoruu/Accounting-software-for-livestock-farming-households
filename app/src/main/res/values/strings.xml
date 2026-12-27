@@ -1,0 +1,92 @@
+<resources>
+    <string name="app_name">Trang trại Khang Thuy</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_dashboard">Tổng quan</string>
+    <string name="nav_transactions">Sổ thu chi</string>
+    <string name="nav_farm">Trang trại</string>
+    <string name="nav_settings">Cài đặt</string>
+
+    <!-- Common -->
+    <string name="all">Tất cả</string>
+    <string name="save">Lưu</string>
+    <string name="cancel">Hủy</string>
+    <string name="delete">Xóa</string>
+    <string name="edit">Sửa</string>
+    <string name="confirm">Xác nhận</string>
+    <string name="close">Đóng</string>
+    <string name="apply">Áp dụng</string>
+    <string name="reset">Đặt lại</string>
+    <string name="retry">Thử lại</string>
+    <string name="note_hint">Ghi chú</string>
+
+    <!-- Auth -->
+    <string name="auth_welcome_title">Trang trại Khang Thuy</string>
+    <string name="auth_welcome_subtitle">Sổ kế toán đơn giản cho hộ chăn nuôi gia súc, gia cầm</string>
+    <string name="auth_login">Đăng nhập</string>
+    <string name="auth_register">Đăng ký tài khoản</string>
+    <string name="auth_email">Email</string>
+    <string name="auth_password">Mật khẩu</string>
+    <string name="auth_confirm_password">Nhập lại mật khẩu</string>
+    <string name="auth_farm_name">Tên trang trại / hộ chăn nuôi</string>
+    <string name="auth_owner_name">Tên chủ hộ</string>
+    <string name="auth_forgot_password">Quên mật khẩu?</string>
+    <string name="auth_no_account">Chưa có tài khoản? Đăng ký ngay</string>
+    <string name="auth_has_account">Đã có tài khoản? Đăng nhập</string>
+    <string name="auth_logout">Đăng xuất</string>
+
+    <!-- Types -->
+    <string name="type_income">Thu</string>
+    <string name="type_expense">Chi</string>
+    <string name="type_loss">Thiệt hại</string>
+
+    <!-- Periods -->
+    <string name="period_week">Tuần</string>
+    <string name="period_month">Tháng</string>
+    <string name="period_year">Năm</string>
+
+    <!-- Sync -->
+    <string name="sync_synced">Đã đồng bộ</string>
+    <string name="sync_pending">Chờ đồng bộ · %1$d</string>
+    <string name="sync_offline">Đang dùng offline</string>
+    <string name="sync_local_only">Chế độ cục bộ</string>
+
+    <!-- Dashboard -->
+    <string name="kpi_income">Tổng thu</string>
+    <string name="kpi_expense">Tổng chi</string>
+    <string name="kpi_profit">Lợi nhuận</string>
+    <string name="kpi_loss">Thiệt hại</string>
+    <string name="chart_title">Biểu đồ Thu - Chi - Lợi nhuận</string>
+    <string name="cost_breakdown_title">Cơ cấu chi phí trong kỳ</string>
+    <string name="recent_transactions_title">Giao dịch gần đây</string>
+    <string name="all_flocks">Toàn trang trại</string>
+
+    <!-- Transactions -->
+    <string name="tx_search_hint">Tìm theo danh mục, đàn, ghi chú…</string>
+    <string name="tx_add_title">Ghi khoản mới</string>
+    <string name="tx_edit_title">Sửa khoản ghi</string>
+    <string name="tx_empty">Chưa có giao dịch nào phù hợp</string>
+    <string name="tx_filter">Lọc</string>
+    <string name="tx_sort">Sắp xếp</string>
+
+    <!-- Farm / Flocks -->
+    <string name="farm_title">Quản lý trang trại</string>
+    <string name="farm_add_flock">Thêm đàn mới</string>
+    <string name="farm_edit_flock">Sửa thông tin đàn</string>
+    <string name="farm_empty">Chưa có đàn vật nuôi nào.\nNhấn \"Thêm đàn mới\" để bắt đầu theo dõi.</string>
+    <string name="animal_chicken_layer">Gà đẻ trứng</string>
+    <string name="animal_pig_meat">Lợn thịt</string>
+    <string name="animal_other">Vật nuôi khác</string>
+    <string name="status_active">Đang nuôi</string>
+    <string name="status_completed">Đã xuất chuồng</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Cài đặt</string>
+    <string name="settings_account_section">Thông tin trang trại &amp; tài khoản</string>
+    <string name="settings_categories_section">Danh mục thu chi</string>
+    <string name="settings_sync_section">Đồng bộ Firebase &amp; Offline</string>
+    <string name="settings_appearance_section">Giao diện hiển thị</string>
+    <string name="settings_manage_categories">Quản lý danh mục phát sinh</string>
+    <string name="settings_sync_now">Đồng bộ ngay</string>
+    <string name="settings_change_password">Đổi mật khẩu</string>
+</resources>

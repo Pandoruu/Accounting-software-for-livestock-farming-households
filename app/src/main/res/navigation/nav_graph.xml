@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/nav_graph"
+    app:startDestination="@id/dashboardFragment">
+
+    <fragment
+        android:id="@+id/loginFragment"
+        android:name="com.khangthuy.application.ui.auth.LoginFragment"
+        android:label="@string/auth_login">
+        <action
+            android:id="@+id/action_login_to_register"
+            app:destination="@id/registerFragment" />
+        <action
+            android:id="@+id/action_login_to_dashboard"
+            app:destination="@id/dashboardFragment"
+            app:popUpTo="@id/loginFragment"
+            app:popUpToInclusive="true" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/registerFragment"
+        android:name="com.khangthuy.application.ui.auth.RegisterFragment"
+        android:label="@string/auth_register">
+        <action
+            android:id="@+id/action_register_to_dashboard"
+            app:destination="@id/dashboardFragment"
+            app:popUpTo="@id/loginFragment"
+            app:popUpToInclusive="true" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/dashboardFragment"
+        android:name="com.khangthuy.application.ui.dashboard.DashboardFragment"
+        android:label="@string/nav_dashboard" />
+
+    <fragment
+        android:id="@+id/transactionsFragment"
+        android:name="com.khangthuy.application.ui.transactions.TransactionsFragment"
+        android:label="@string/nav_transactions" />
+
+    <fragment
+        android:id="@+id/farmFragment"
+        android:name="com.khangthuy.application.ui.farm.FarmFragment"
+        android:label="@string/nav_farm">
+        <action
+            android:id="@+id/action_farm_to_flock_detail"
+            app:destination="@id/flockDetailFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/flockDetailFragment"
+        android:name="com.khangthuy.application.ui.farm.FlockDetailFragment"
+        android:label="Chi tiết đàn">
+        <argument
+            android:name="flockId"
+            app:argType="string" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/settingsFragment"
+        android:name="com.khangthuy.application.ui.settings.SettingsFragment"
+        android:label="@string/nav_settings">
+        <action
+            android:id="@+id/action_settings_to_categories"
+            app:destination="@id/manageCategoriesFragment" />
+    </fragment>
+
+    <fragment
+        android:id="@+id/manageCategoriesFragment"
+        android:name="com.khangthuy.application.ui.settings.ManageCategoriesFragment"
+        android:label="@string/settings_manage_categories" />
+
+    <action
+        android:id="@+id/action_global_login"
+        app:destination="@id/loginFragment"
+        app:popUpTo="@id/nav_graph"
+        app:popUpToInclusive="true" />
+</navigation>

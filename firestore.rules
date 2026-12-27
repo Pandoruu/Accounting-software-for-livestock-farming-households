@@ -1,0 +1,413 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model - "Trang trại Khang Thuy"
+// ===============================================================
+//
+// Single-owner household livestock accounting app using Firebase Auth.
+// All user data is strictly isolated under /users/{userId} where
+// request.auth.uid == userId. Offline-first writes use integer epoch
+// milliseconds (> 0) for timestamps so queued offline syncs succeed.
+//
+// Collection: /users/{userId}
+// Document ID: Firebase Auth UID (userId)
+// Operations: get, create, update by owner only (list & delete denied)
+// Fields:
+//   - farmName: string (required, size 1..100) - Name of the farm
+//   - ownerName: string (required, size 0..100) - Owner display name
+//   - email: string (required, valid email, size 3..254) - Account email (PII)
+//   - hasSeededDefaultCategories: bool (optional on create, bool if present)
+//   - createdAt: int (required, > 0, immutable on update) - Epoch ms
+//   - updatedAt: int (required, > 0) - Epoch ms
+//
+// Collection: /users/{userId}/flocks/{flockId}
+// Document ID: Auto-generated or client-assigned flock ID
+// Operations: read, create, update, delete by owner only
+//   (Supports partial updates such as FieldValue.increment(-deadCount)
+//    on currentQuantity + updatedAt inside a WriteBatch.)
+// Fields:
+//   - name: string (required, size 1..100) - Flock name
+//   - animalType: string (required, enum: 'CHICKEN_LAYER', 'PIG_MEAT', 'OTHER')
+//   - seedPricePerHead: number (required, 0..1000000000) - Initial seed price per head
+//   - initialQuantity: int (required, 1..1000000) - Starting head count
+//   - currentQuantity: int (required, 0..1000000) - Current live head count
+//   - startDate: int (required, > 0) - Flock start date (epoch ms)
+//   - status: string (required, enum: 'ACTIVE', 'COMPLETED')
+//   - note: string (required, size 0..500) - Optional flock notes
+//   - createdAt: int (required, > 0, immutable on update) - Epoch ms
+//   - updatedAt: int (required, > 0) - Epoch ms
+//
+// Collection: /users/{userId}/categories/{categoryId}
+// Document ID: System category slug or auto-generated ID
+// Operations: read, create, update by owner; delete by owner ONLY when isSystem == false
+// Fields:
+//   - name: string (required, size 1..80) - Category name
+//   - type: string (required, enum: 'INCOME', 'EXPENSE', 'LOSS')
+//   - costGroup: string (required, enum: 'FEED', 'MEDICINE', 'SEED', 'SALE', 'MORTALITY', 'OTHER')
+//   - animalScope: string (required, enum: 'CHICKEN_LAYER', 'PIG_MEAT', 'ALL')
+//   - defaultUnit: string (required, size 1..30) - Default measurement unit
+//   - isSystem: bool (required, immutable on update) - Protects default categories
+//   - isActive: bool (required) - Whether category is active
+//   - sortOrder: int (required, 0..10000) - Display sort order
+//   - createdAt: int (required, > 0, immutable on update) - Epoch ms
+//   - updatedAt: int (required, > 0) - Epoch ms
+//
+// Collection: /users/{userId}/transactions/{transactionId}
+// Document ID: Auto-generated transaction ID
+// Operations: read, create, update, delete by owner only
+// Fields:
+//   - type: string (required, enum: 'INCOME', 'EXPENSE', 'LOSS')
+//   - categoryId: string (required, size 1..100) - Referenced category ID
+//   - categoryName: string (required, size 1..80) - Denormalized category name
+//   - costGroup: string (required, enum: 'FEED', 'MEDICINE', 'SEED', 'SALE', 'MORTALITY', 'OTHER')
+//   - flockId: string or null (optional/nullable, if string: size 1..100)
+//   - flockName: string or null (optional/nullable, if string: size 0..100)
+//   - quantity: number (required, 0..10000000) - Quantity (int or float)
+//   - unit: string (required, size 0..30) - Unit label
+//   - unitPrice: number (required, 0..10000000000) - Price per unit
+//   - amount: number (required, 0..100000000000) - Total monetary amount
+//   - headCountDelta: int (required, -1000000..1000000) - Flock headcount change
+//   - lossSnapshot: map or null (optional/nullable; if map, only keys:
+//       'seedPricePerHead', 'totalFeedBefore', 'totalMedicineBefore',
+//       'headCountBefore', 'unitLoss', each a non-negative bounded number)
+//   - date: int (required, > 0) - Transaction date (epoch ms)
+//   - note: string (required, size 0..500) - Optional transaction notes
+//   - createdAt: int (required, > 0, immutable on update) - Epoch ms
+//   - updatedAt: int (required, > 0) - Epoch ms
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request comes from an authenticated user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the path-scoped resource
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Defense-in-depth: ensure no spoofed uid field is written on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Defense-in-depth: ensure no uid field is modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate that all required fields exist in the resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that no extraneous fields exist in the resulting document
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields are not modified or removed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate a string within inclusive min/max length bounds
+    function isValidString(value, minLen, maxLen) {
+      return value is string &&
+        value.size() >= minLen &&
+        value.size() <= maxLen;
+    }
+
+    // Validate email format and length bounds (3..254)
+    function isValidEmail(email) {
+      return isValidString(email, 3, 254) &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate a strictly positive 64-bit integer (e.g. epoch millis > 0)
+    function isPositiveInt(value) {
+      return value is int && value > 0;
+    }
+
+    // Validate an integer within inclusive min/max bounds
+    function isIntInRange(value, minVal, maxVal) {
+      return value is int && value >= minVal && value <= maxVal;
+    }
+
+    // Validate a number (int or float) within inclusive min/max bounds
+    // Note: Bounds comparisons also reject NaN and +/-Infinity.
+    function isNumberInRange(value, minVal, maxVal) {
+      return value is number && value >= minVal && value <= maxVal;
+    }
+
+    // Validate an optional non-negative bounded number inside a nested map
+    function isOptionalNonNegativeNumberInMap(mapData, key, maxVal) {
+      return !(key in mapData) ||
+        isNumberInRange(mapData[key], 0, maxVal);
+    }
+
+    // Shared domain enum validators
+    function isValidTransactionType(value) {
+      return value is string && value in ['INCOME', 'EXPENSE', 'LOSS'];
+    }
+
+    function isValidCostGroup(value) {
+      return value is string &&
+        value in ['FEED', 'MEDICINE', 'SEED', 'SALE', 'MORTALITY', 'OTHER'];
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update rules)
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields([
+          'farmName',
+          'ownerName',
+          'email',
+          'hasSeededDefaultCategories',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'farmName',
+          'ownerName',
+          'email',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidString(data.farmName, 1, 100) &&
+        isValidString(data.ownerName, 0, 100) &&
+        isValidEmail(data.email) &&
+        (!('hasSeededDefaultCategories' in data) || data.hasSeededDefaultCategories is bool) &&
+        isPositiveInt(data.createdAt) &&
+        isPositiveInt(data.updatedAt);
+    }
+
+    function isValidFlock(data) {
+      return hasOnlyAllowedFields([
+          'name',
+          'animalType',
+          'seedPricePerHead',
+          'initialQuantity',
+          'currentQuantity',
+          'startDate',
+          'status',
+          'note',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'name',
+          'animalType',
+          'seedPricePerHead',
+          'initialQuantity',
+          'currentQuantity',
+          'startDate',
+          'status',
+          'note',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidString(data.name, 1, 100) &&
+        data.animalType is string &&
+        data.animalType in ['CHICKEN_LAYER', 'PIG_MEAT', 'OTHER'] &&
+        isNumberInRange(data.seedPricePerHead, 0, 1000000000) &&
+        isIntInRange(data.initialQuantity, 1, 1000000) &&
+        isIntInRange(data.currentQuantity, 0, 1000000) &&
+        isPositiveInt(data.startDate) &&
+        data.status is string &&
+        data.status in ['ACTIVE', 'COMPLETED'] &&
+        isValidString(data.note, 0, 500) &&
+        isPositiveInt(data.createdAt) &&
+        isPositiveInt(data.updatedAt);
+    }
+
+    function isValidCategory(data) {
+      return hasOnlyAllowedFields([
+          'name',
+          'type',
+          'costGroup',
+          'animalScope',
+          'defaultUnit',
+          'isSystem',
+          'isActive',
+          'sortOrder',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'name',
+          'type',
+          'costGroup',
+          'animalScope',
+          'defaultUnit',
+          'isSystem',
+          'isActive',
+          'sortOrder',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidString(data.name, 1, 80) &&
+        isValidTransactionType(data.type) &&
+        isValidCostGroup(data.costGroup) &&
+        data.animalScope is string &&
+        data.animalScope in ['CHICKEN_LAYER', 'PIG_MEAT', 'ALL'] &&
+        isValidString(data.defaultUnit, 1, 30) &&
+        data.isSystem is bool &&
+        data.isActive is bool &&
+        isIntInRange(data.sortOrder, 0, 10000) &&
+        isPositiveInt(data.createdAt) &&
+        isPositiveInt(data.updatedAt);
+    }
+
+    function isValidLossSnapshot(snapshot) {
+      return snapshot is map &&
+        snapshot.keys().hasOnly([
+          'seedPricePerHead',
+          'totalFeedBefore',
+          'totalMedicineBefore',
+          'headCountBefore',
+          'unitLoss'
+        ]) &&
+        isOptionalNonNegativeNumberInMap(snapshot, 'seedPricePerHead', 1000000000) &&
+        isOptionalNonNegativeNumberInMap(snapshot, 'totalFeedBefore', 1000000000000) &&
+        isOptionalNonNegativeNumberInMap(snapshot, 'totalMedicineBefore', 1000000000000) &&
+        isOptionalNonNegativeNumberInMap(snapshot, 'headCountBefore', 1000000) &&
+        isOptionalNonNegativeNumberInMap(snapshot, 'unitLoss', 100000000000);
+    }
+
+    function isValidTransaction(data) {
+      return hasOnlyAllowedFields([
+          'type',
+          'categoryId',
+          'categoryName',
+          'costGroup',
+          'flockId',
+          'flockName',
+          'quantity',
+          'unit',
+          'unitPrice',
+          'amount',
+          'headCountDelta',
+          'lossSnapshot',
+          'date',
+          'note',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'type',
+          'categoryId',
+          'categoryName',
+          'costGroup',
+          'quantity',
+          'unit',
+          'unitPrice',
+          'amount',
+          'headCountDelta',
+          'date',
+          'note',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidTransactionType(data.type) &&
+        isValidString(data.categoryId, 1, 100) &&
+        isValidString(data.categoryName, 1, 80) &&
+        isValidCostGroup(data.costGroup) &&
+        (!('flockId' in data) || data.flockId == null || isValidString(data.flockId, 1, 100)) &&
+        (!('flockName' in data) || data.flockName == null || isValidString(data.flockName, 0, 100)) &&
+        isNumberInRange(data.quantity, 0, 10000000) &&
+        isValidString(data.unit, 0, 30) &&
+        isNumberInRange(data.unitPrice, 0, 10000000000) &&
+        isNumberInRange(data.amount, 0, 100000000000) &&
+        isIntInRange(data.headCountDelta, -1000000, 1000000) &&
+        (!('lossSnapshot' in data) || data.lossSnapshot == null || isValidLossSnapshot(data.lossSnapshot)) &&
+        isPositiveInt(data.date) &&
+        isValidString(data.note, 0, 500) &&
+        isPositiveInt(data.createdAt) &&
+        isPositiveInt(data.updatedAt);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User profile document (contains PII: email, ownerName)
+    // Strictly owner-only get/create/update; list and delete denied.
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+        uidUnchanged() &&
+        isValidUser(request.resource.data);
+      allow update: if isOwner(userId) &&
+        uidNotModified() &&
+        isValidUser(request.resource.data) &&
+        areImmutableFieldsUnchanged(['createdAt']);
+      allow delete: if false;
+
+      // Livestock flocks owned by the household
+      // Partial updates (e.g. FieldValue.increment on currentQuantity + updatedAt
+      // inside a WriteBatch) are validated against the full post-transform document.
+      match /flocks/{flockId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          uidUnchanged() &&
+          isValidFlock(request.resource.data);
+        allow update: if isOwner(userId) &&
+          uidNotModified() &&
+          isValidFlock(request.resource.data) &&
+          areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(userId);
+      }
+
+      // Income, expense, and loss categories owned by the household
+      // System categories (isSystem == true) are protected from deletion,
+      // and isSystem is immutable on update to prevent delete-protection bypass.
+      match /categories/{categoryId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          uidUnchanged() &&
+          isValidCategory(request.resource.data);
+        allow update: if isOwner(userId) &&
+          uidNotModified() &&
+          isValidCategory(request.resource.data) &&
+          areImmutableFieldsUnchanged(['isSystem', 'createdAt']);
+        allow delete: if isOwner(userId) &&
+          resource != null &&
+          resource.data.isSystem == false;
+      }
+
+      // Financial & mortality transactions owned by the household
+      match /transactions/{transactionId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          uidUnchanged() &&
+          isValidTransaction(request.resource.data);
+        allow update: if isOwner(userId) &&
+          uidNotModified() &&
+          isValidTransaction(request.resource.data) &&
+          areImmutableFieldsUnchanged(['createdAt']);
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}

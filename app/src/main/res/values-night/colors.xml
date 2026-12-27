@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_primary">#FF52B788</color>
+    <color name="brand_on_primary">#FF072B17</color>
+    <color name="brand_primary_container">#FF1B4332</color>
+    <color name="brand_on_primary_container">#FFD8F3DC</color>
+
+    <color name="brand_secondary">#FFF59E0B</color>
+    <color name="brand_on_secondary">#FF3A1D00</color>
+    <color name="brand_secondary_container">#FF593206</color>
+    <color name="brand_on_secondary_container">#FFFEF3C7</color>
+
+    <color name="surface_background">#FF101612</color>
+    <color name="surface_card">#FF19221C</color>
+    <color name="surface_variant">#FF243028</color>
+    <color name="outline_subtle">#FF304035</color>
+
+    <color name="text_primary">#FFEDF5EE</color>
+    <color name="text_secondary">#FFB0C4B6</color>
+    <color name="text_muted">#FF7D9384</color>
+
+    <color name="income_main">#FF4ADE80</color>
+    <color name="income_bg">#FF143621</color>
+
+    <color name="expense_main">#FFFB923C</color>
+    <color name="expense_bg">#FF3F2010</color>
+
+    <color name="loss_main">#FFFB7185</color>
+    <color name="loss_bg">#FF421420</color>
+
+    <color name="profit_positive">#FF2DD4BF</color>
+    <color name="profit_positive_bg">#FF113533</color>
+    <color name="profit_negative">#FFF87171</color>
+    <color name="profit_negative_bg">#FF411717</color>
+
+    <color name="chicken_accent">#FFFBBF24</color>
+    <color name="chicken_bg">#FF3F2E0B</color>
+    <color name="pig_accent">#FFF472B6</color>
+    <color name="pig_bg">#FF3F162B</color>
+    <color name="other_animal_accent">#FF60A5FA</color>
+    <color name="other_animal_bg">#FF172B47</color>
+
+    <color name="sync_ok">#FF4ADE80</color>
+    <color name="sync_pending">#FFFBBF24</color>
+    <color name="sync_offline">#FF94A3B8</color>
+
+    <color name="chart_income">#FF4ADE80</color>
+    <color name="chart_expense">#FFFB923C</color>
+    <color name="chart_profit_line">#FF38BDF8</color>
+    <color name="chart_loss">#FFFB7185</color>
+    <color name="chart_grid">#FF2B382F</color>
+</resources>

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+
+    <!-- Brand & Surface (Warm Agricultural Ledger) -->
+    <color name="brand_primary">#FF1B6B3A</color>
+    <color name="brand_on_primary">#FFFFFFFF</color>
+    <color name="brand_primary_container">#FFD8F3DC</color>
+    <color name="brand_on_primary_container">#FF0A361C</color>
+
+    <color name="brand_secondary">#FFB45309</color>
+    <color name="brand_on_secondary">#FFFFFFFF</color>
+    <color name="brand_secondary_container">#FFFEF3C7</color>
+    <color name="brand_on_secondary_container">#FF451A03</color>
+
+    <color name="surface_background">#FFF5F7F4</color>
+    <color name="surface_card">#FFFFFFFF</color>
+    <color name="surface_variant">#FFEAF0EA</color>
+    <color name="outline_subtle">#FFD8E2D8</color>
+
+    <color name="text_primary">#FF132218</color>
+    <color name="text_secondary">#FF4E6254</color>
+    <color name="text_muted">#FF7A8C80</color>
+
+    <!-- Financial Semantic Colors -->
+    <color name="income_main">#FF15803D</color>
+    <color name="income_bg">#FFDCFCE7</color>
+
+    <color name="expense_main">#FFC2410C</color>
+    <color name="expense_bg">#FFFFEDD5</color>
+
+    <color name="loss_main">#FF9F1239</color>
+    <color name="loss_bg">#FFFFE4E6</color>
+
+    <color name="profit_positive">#FF0F766E</color>
+    <color name="profit_positive_bg">#FFCCFBF1</color>
+    <color name="profit_negative">#FFB91C1C</color>
+    <color name="profit_negative_bg">#FFFEE2E2</color>
+
+    <!-- Animal Type Accents -->
+    <color name="chicken_accent">#FFD97706</color>
+    <color name="chicken_bg">#FFFEF3C7</color>
+    <color name="pig_accent">#FFBE185D</color>
+    <color name="pig_bg">#FFFCE7F3</color>
+    <color name="other_animal_accent">#FF2563EB</color>
+    <color name="other_animal_bg">#FFDBEAFE</color>
+
+    <!-- Sync Status -->
+    <color name="sync_ok">#FF15803D</color>
+    <color name="sync_pending">#FFD97706</color>
+    <color name="sync_offline">#FF64748B</color>
+
+    <!-- Chart Colors -->
+    <color name="chart_income">#FF16A34A</color>
+    <color name="chart_expense">#FFEA580C</color>
+    <color name="chart_profit_line">#FF0284C7</color>
+    <color name="chart_loss">#FFE11D48</color>
+    <color name="chart_grid">#FFE2E8E2</color>
+</resources>
